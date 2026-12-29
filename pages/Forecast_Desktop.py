@@ -48,7 +48,7 @@ TICKERS = {
     "10Y Bond": "^TNX",
 }
 
-# Tabs at the top (like previous version)
+# Horizontal radio (tabs-like)
 selected = st.radio(
     "Select indicator",
     list(TICKERS.keys()),
@@ -98,7 +98,7 @@ with st.spinner(f"Preparing forecast for {selected}..."):
         hist_df = hist.reset_index()
         hist_df.columns = ["Date", "Price"]
 
-        # LLM overlay (yellow line) – only if key exists
+        # LLM overlay
         llm_forecast = None
         llm_view = "NEUTRAL"
         llm_comment = ""
@@ -122,29 +122,46 @@ with st.spinner(f"Preparing forecast for {selected}..."):
                 llm_view = data.get("view", "NEUTRAL")
                 factor = float(data.get("factor", 1.0))
                 llm_comment = data.get("comment", "")
-                # Apply simple adjustment to LSTM forecast
                 llm_forecast = forecast_df.copy()
                 llm_forecast["Forecast"] = llm_forecast["Forecast"] * factor
         except Exception:
-            pass  # silently skip LLM if it fails
+            pass
 
         # Plot
         fig = go.Figure()
+
+        # Historical
         fig.add_trace(go.Scatter(
             x=hist_df["Date"], y=hist_df["Price"],
-            mode="lines", name="Close", line=dict(color="#1f77b4")
+            mode="lines", name="Close", line=dict(color="#1f77b4", width=2)
         ))
+
+        # LSTM forecast (red)
         fig.add_trace(go.Scatter(
             x=forecast_df["Date"], y=forecast_df["Forecast"],
             mode="lines+markers", name="LSTM Forecast (technical)",
-            line=dict(color="#ff4b4b", dash="dash"), marker=dict(size=6)
+            line=dict(color="#ff4b4b", dash="dash", width=2),
+            marker=dict(size=6)
         ))
+
+        # LLM forecast (yellow diamonds)
         if llm_forecast is not None:
             fig.add_trace(go.Scatter(
                 x=llm_forecast["Date"], y=llm_forecast["Forecast"],
                 mode="lines+markers", name="LLM Forecast (fundamental)",
-                line=dict(color="#ffd700"), marker=dict(size=7, symbol="diamond")
+                line=dict(color="#ffd700", width=2),
+                marker=dict(size=8, symbol="diamond", color="#ffd700")
             ))
+
+        # Vertical dashed "Today" line
+        today = raw_df.index[-1]
+        fig.add_vline(
+            x=today,
+            line_dash="dash",
+            line_color="gray",
+            annotation_text="Today",
+            annotation_position="top right",
+        )
 
         fig.update_layout(
             title=f"{selected} ({TICKERS[selected]})",
@@ -153,16 +170,19 @@ with st.spinner(f"Preparing forecast for {selected}..."):
             height=500,
             template="plotly_white",
             legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+            margin=dict(l=40, r=40, t=60, b=40),
         )
+
         with col2:
             st.plotly_chart(fig, use_container_width=True)
 
-        # LLM view box
-        if llm_view != "NEUTRAL" or llm_comment:
-            color = "red" if "BEAR" in llm_view.upper() else "green" if "BULL" in llm_view.upper() else "gray"
-            st.markdown(f"**LLM view: <span style='color:{color}'>{llm_view}</span>**", unsafe_allow_html=True)
-            if llm_comment:
-                st.write(llm_comment)
+        # LLM view box (left side style)
+        with col1:
+            if llm_view != "NEUTRAL" or llm_comment:
+                color = "red" if "BEAR" in llm_view.upper() else "green" if "BULL" in llm_view.upper() else "gray"
+                st.markdown(f"**LLM view: <span style='color:{color}'>{llm_view}</span>**", unsafe_allow_html=True)
+                if llm_comment:
+                    st.write(llm_comment)
 
     except Exception as e:
         st.error(f"Forecast error: {e}")
