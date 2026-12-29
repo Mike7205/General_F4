@@ -48,7 +48,7 @@ TICKERS = {
     "10Y Bond": "^TNX",
 }
 
-# Horizontal radio (tabs-like)
+# Horizontal radio
 selected = st.radio(
     "Select indicator",
     list(TICKERS.keys()),
@@ -79,7 +79,7 @@ change_pct = (last_price - prev_price) / prev_price * 100 if prev_price else 0
 col1, col2 = st.columns([1, 3])
 with col1:
     st.subheader(selected)
-    st.metric(label="", value=f"{last_price:,.4f}", delta=f"{change_pct:+.2f}%")
+    st.metric(label="Current", value=f"{last_price:,.4f}", delta=f"{change_pct:+.2f}%")
 
 # Forecast
 with st.spinner(f"Preparing forecast for {selected}..."):
@@ -124,8 +124,10 @@ with st.spinner(f"Preparing forecast for {selected}..."):
                 llm_comment = data.get("comment", "")
                 llm_forecast = forecast_df.copy()
                 llm_forecast["Forecast"] = llm_forecast["Forecast"] * factor
-        except Exception:
-            pass
+            else:
+                st.warning("No XAI_API_KEY in secrets")
+        except Exception as e:
+            st.warning(f"LLM overlay failed: {e}")
 
         # Plot
         fig = go.Figure()
@@ -176,7 +178,7 @@ with st.spinner(f"Preparing forecast for {selected}..."):
         with col2:
             st.plotly_chart(fig, use_container_width=True)
 
-        # LLM view box (left side style)
+        # LLM view box
         with col1:
             if llm_view != "NEUTRAL" or llm_comment:
                 color = "red" if "BEAR" in llm_view.upper() else "green" if "BULL" in llm_view.upper() else "gray"
