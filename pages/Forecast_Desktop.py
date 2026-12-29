@@ -112,7 +112,7 @@ with st.spinner(f"Preparing forecast for {selected}..."):
                     '{"view":"BEARISH","factor":0.98,"comment":"short reason"}'
                 )
                 resp = client.chat.completions.create(
-                    model="grok-2-latest",
+                    model="grok-3",
                     messages=[{"role": "user", "content": prompt}],
                     temperature=0.3,
                     max_tokens=150,
