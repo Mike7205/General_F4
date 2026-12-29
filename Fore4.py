@@ -3,7 +3,7 @@ import streamlit as st
 st.set_page_config(
     layout="wide",
     page_title="Forecast Desktop F4",
-    page_icon="🔮"
+    page_icon="⭐"
 )
 
 st.markdown("""
@@ -17,7 +17,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 pg = st.navigation([
-    st.Page("pages/Forecast_Desktop.py", title="Forecast Desktop", icon="🔮"),
+    st.Page("pages/Forecast_Desktop.py", title="Forecast Desktop", icon="⭐"),
     st.Page("pages/Tech_Analytical_Desktop.py", title="Tech Analytical Desktop", icon="📊"),
 ])
 pg.run()
