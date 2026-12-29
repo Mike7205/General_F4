@@ -34,6 +34,16 @@ with st.sidebar:
     corr_max = st.slider("Max correlation", 0.10, 0.80, 0.35, 0.05)
     retrain = st.button("Retrain models", type="primary")
 
+    st.markdown("---")
+    st.markdown("""
+**Model:** LSTM (64/32)  
+**Training data:** ~1000 sessions  
+**LSTM window:** 60 steps  
+**Horizon:** 10 business days  
+**Data:** Yahoo Finance  
+**Features:** auto-selected by Pearson correlation
+    """)
+
 # Tickers
 TICKERS = {
     "SP_500": "^GSPC",
@@ -74,7 +84,7 @@ last_price = float(raw_df[selected].dropna().iloc[-1])
 prev_price = float(raw_df[selected].dropna().iloc[-2]) if len(raw_df[selected].dropna()) > 1 else last_price
 change_pct = (last_price - prev_price) / prev_price * 100 if prev_price else 0
 
-# Name + value in one row (fixed f-string)
+# Name + value in one row
 color = "green" if change_pct >= 0 else "red"
 st.markdown(
     f"<h3 style='margin-bottom:0'>{selected} &nbsp;&nbsp; "
@@ -94,7 +104,6 @@ with st.spinner(f"Preparing forecast for {selected}..."):
         )
         forecast_df = make_forecast(selected, raw_df, model, scaler, features)
 
-        # Force both forecasts to start from today's price
         today_date = raw_df.index[-1]
         forecast_df = forecast_df.copy()
         forecast_df.iloc[0, forecast_df.columns.get_loc("Forecast")] = last_price
@@ -103,7 +112,7 @@ with st.spinner(f"Preparing forecast for {selected}..."):
         hist_df = hist.reset_index()
         hist_df.columns = ["Date", "Price"]
 
-        # LLM overlay – longer comment
+        # LLM overlay
         llm_forecast = None
         llm_view = "NEUTRAL"
         llm_comment = ""
