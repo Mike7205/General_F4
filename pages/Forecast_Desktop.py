@@ -1,45 +1,40 @@
 import json
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from pathlib import Path
 
-from openai import OpenAI
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 import yfinance as yf
+from openai import OpenAI
 
 from forecaster_fixed import get_or_train_model, make_forecast
 
 st.set_page_config(page_title="Forecast Desktop", page_icon="📈", layout="wide")
 
-# Sidebar – dark background + white text
+# Sidebar styling
 st.markdown("""
 <style>
     section[data-testid="stSidebar"] { background-color: #1e3a5f !important; }
     section[data-testid="stSidebar"] * { color: white !important; }
     details summary {
-        background-color: #2a6f97 !important; 
-        color: white !important;
-        border-radius: 6px !important; 
-        padding: 8px 12px !important; 
-        font-weight: 500;
+        background-color: #2a6f97 !important; color: white !important;
+        border-radius: 6px !important; padding: 8px 12px !important; font-weight: 500;
     }
 </style>
 """, unsafe_allow_html=True)
 
 st.title("Global Economy Indicators – Forecast Dashboard")
 
-st.info("LSTM + Attention model | Features auto-selected by Pearson correlation | 10 business days forecast | LLM fundamental overlay")
-
-# ---------- Sidebar ----------
+# Sidebar
 with st.sidebar:
     st.header("Forecast Settings")
-    historical_days = st.slider("Historical periods on chart", min_value=30, max_value=365, value=60)
+    historical_days = st.slider("Historical periods on chart", 30, 365, 60)
     corr_min = st.slider("Min correlation", 0.0, 0.5, 0.10, 0.05)
     corr_max = st.slider("Max correlation", 0.10, 0.80, 0.35, 0.05)
     retrain = st.button("Retrain models", type="primary")
 
-# ---------- Tickers ----------
+# Tickers
 TICKERS = {
     "SP_500": "^GSPC",
     "Hang Seng": "^HSI",
@@ -53,14 +48,18 @@ TICKERS = {
     "10Y Bond": "^TNX",
 }
 
-selected = st.selectbox("Select indicator", list(TICKERS.keys()))
+# Tabs at the top (like previous version)
+selected = st.radio(
+    "Select indicator",
+    list(TICKERS.keys()),
+    horizontal=True,
+    label_visibility="collapsed",
+)
 
-# ---------- Data loading ----------
 @st.cache_data(ttl=3600)
 def load_price_data(tickers_dict, period="2y"):
     symbols = list(tickers_dict.values())
     data = yf.download(symbols, period=period, progress=False, auto_adjust=True)["Close"]
-    # Rename columns to friendly names
     reverse_map = {v: k for k, v in tickers_dict.items()}
     data.columns = [reverse_map.get(c, c) for c in data.columns]
     return data.dropna(how="all")
@@ -72,7 +71,17 @@ if selected not in raw_df.columns:
     st.error(f"No data for {selected}")
     st.stop()
 
-# ---------- Forecast ----------
+# Current price + change
+last_price = float(raw_df[selected].dropna().iloc[-1])
+prev_price = float(raw_df[selected].dropna().iloc[-2]) if len(raw_df[selected].dropna()) > 1 else last_price
+change_pct = (last_price - prev_price) / prev_price * 100 if prev_price else 0
+
+col1, col2 = st.columns([1, 3])
+with col1:
+    st.subheader(selected)
+    st.metric(label="", value=f"{last_price:,.4f}", delta=f"{change_pct:+.2f}%")
+
+# Forecast
 with st.spinner(f"Preparing forecast for {selected}..."):
     try:
         model, scaler, features = get_or_train_model(
@@ -84,39 +93,76 @@ with st.spinner(f"Preparing forecast for {selected}..."):
         )
         forecast_df = make_forecast(selected, raw_df, model, scaler, features)
 
-        # Historical data for chart
+        # Historical
         hist = raw_df[selected].dropna().tail(historical_days)
         hist_df = hist.reset_index()
         hist_df.columns = ["Date", "Price"]
 
-        # Combine for plot
+        # LLM overlay (yellow line) – only if key exists
+        llm_forecast = None
+        llm_view = "NEUTRAL"
+        llm_comment = ""
+        try:
+            api_key = st.secrets.get("XAI_API_KEY")
+            if api_key:
+                client = OpenAI(api_key=api_key, base_url="https://api.x.ai/v1")
+                prompt = (
+                    f"Give a short fundamental view (BULLISH/BEARISH/NEUTRAL) and a 10-day price adjustment factor "
+                    f"(e.g. 1.02 for +2%) for {selected}. Reply only with JSON: "
+                    '{"view":"BEARISH","factor":0.98,"comment":"short reason"}'
+                )
+                resp = client.chat.completions.create(
+                    model="grok-beta",
+                    messages=[{"role": "user", "content": prompt}],
+                    temperature=0.3,
+                    max_tokens=150,
+                )
+                content = resp.choices[0].message.content.strip()
+                data = json.loads(content)
+                llm_view = data.get("view", "NEUTRAL")
+                factor = float(data.get("factor", 1.0))
+                llm_comment = data.get("comment", "")
+                # Apply simple adjustment to LSTM forecast
+                llm_forecast = forecast_df.copy()
+                llm_forecast["Forecast"] = llm_forecast["Forecast"] * factor
+        except Exception:
+            pass  # silently skip LLM if it fails
+
+        # Plot
         fig = go.Figure()
         fig.add_trace(go.Scatter(
             x=hist_df["Date"], y=hist_df["Price"],
-            mode="lines", name="Historical", line=dict(color="#1f77b4")
+            mode="lines", name="Close", line=dict(color="#1f77b4")
         ))
         fig.add_trace(go.Scatter(
             x=forecast_df["Date"], y=forecast_df["Forecast"],
-            mode="lines+markers", name="Forecast",
-            line=dict(color="#ff4b4b", dash="dash"),
-            marker=dict(size=6)
+            mode="lines+markers", name="LSTM Forecast (technical)",
+            line=dict(color="#ff4b4b", dash="dash"), marker=dict(size=6)
         ))
+        if llm_forecast is not None:
+            fig.add_trace(go.Scatter(
+                x=llm_forecast["Date"], y=llm_forecast["Forecast"],
+                mode="lines+markers", name="LLM Forecast (fundamental)",
+                line=dict(color="#ffd700"), marker=dict(size=7, symbol="diamond")
+            ))
+
         fig.update_layout(
-            title=f"{selected} – 10-day Forecast",
+            title=f"{selected} ({TICKERS[selected]})",
             xaxis_title="Date",
             yaxis_title="Price",
             height=500,
             template="plotly_white",
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
         )
-        st.plotly_chart(fig, use_container_width=True)
+        with col2:
+            st.plotly_chart(fig, use_container_width=True)
 
-        # Current value
-        last_price = raw_df[selected].iloc[-1]
-        st.metric(label=selected, value=f"{last_price:,.4f}")
+        # LLM view box
+        if llm_view != "NEUTRAL" or llm_comment:
+            color = "red" if "BEAR" in llm_view.upper() else "green" if "BULL" in llm_view.upper() else "gray"
+            st.markdown(f"**LLM view: <span style='color:{color}'>{llm_view}</span>**", unsafe_allow_html=True)
+            if llm_comment:
+                st.write(llm_comment)
 
     except Exception as e:
         st.error(f"Forecast error: {e}")
-
-# ---------- Optional LLM section (placeholder) ----------
-with st.expander("LLM Fundamental Overlay (optional)"):
-    st.write("Here you can later add the Grok/xAI fundamental commentary using the API key from Secrets.")
