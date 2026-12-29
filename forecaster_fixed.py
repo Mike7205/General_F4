@@ -30,7 +30,7 @@ def _features_hash(features) -> str:
 
 
 def compute_returns(df: pd.DataFrame) -> pd.DataFrame:
-    return df.pct_change().dropna()
+    return df.pct_change(fill_method=None).dropna()
 
 
 def select_features(returns: pd.DataFrame, target: str, corr_min: float, corr_max: float):
@@ -135,27 +135,37 @@ def make_forecast(target: str, raw_df: pd.DataFrame, model, scaler, features, ho
         raise ValueError("Not enough recent data for forecast")
 
     scaled = scaler.transform(work.values)
-    last_seq = scaled[-TIME_STEP:].reshape(1, TIME_STEP, len(features))
+    last_seq = scaled[-TIME_STEP:].reshape(1, TIME_STEP, len(features)).astype(np.float32)
 
-    forecasts = []
+    forecasts_scaled = []
     current_seq = last_seq.copy()
 
     for _ in range(horizon):
         pred = float(model.predict(current_seq, verbose=0)[0, 0])
-        forecasts.append(pred)
+        forecasts_scaled.append(pred)
+        # Update sequence with predicted return (last feature is target)
         new_row = current_seq[0, -1].copy()
         new_row[-1] = pred
         current_seq = np.roll(current_seq, -1, axis=1)
         current_seq[0, -1] = new_row
 
-    dummy = np.zeros((len(forecasts), len(features)))
-    dummy[:, -1] = forecasts
+    # Inverse transform the predicted returns
+    dummy = np.zeros((len(forecasts_scaled), len(features)))
+    dummy[:, -1] = forecasts_scaled
     returns_fc = scaler.inverse_transform(dummy)[:, -1]
 
-    last_price = float(raw_df[target].iloc[-1])
-    forecast_prices = [last_price]
+    # Build price path from last known price
+    last_price = float(raw_df[target].dropna().iloc[-1])
+    if not np.isfinite(last_price):
+        last_price = float(raw_df[target].dropna().iloc[-2])
+
+    forecast_prices = []
+    price = last_price
     for r in returns_fc:
-        forecast_prices.append(forecast_prices[-1] * (1 + r))
+        if not np.isfinite(r):
+            r = 0.0
+        price = price * (1 + r)
+        forecast_prices.append(price)
 
     dates = pd.bdate_range(start=raw_df.index[-1], periods=horizon + 1)[1:]
-    return pd.DataFrame({"Date": dates, "Forecast": forecast_prices[1:]})
+    return pd.DataFrame({"Date": dates, "Forecast": forecast_prices})
