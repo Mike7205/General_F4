@@ -1,4 +1,5 @@
 import json
+from forecaster_fixed import get_or_train_model, make_forecast
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
