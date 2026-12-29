@@ -74,10 +74,12 @@ last_price = float(raw_df[selected].dropna().iloc[-1])
 prev_price = float(raw_df[selected].dropna().iloc[-2]) if len(raw_df[selected].dropna()) > 1 else last_price
 change_pct = (last_price - prev_price) / prev_price * 100 if prev_price else 0
 
-# Name + value in one row, smaller, 2 decimal places
+# Name + value in one row (fixed f-string)
+color = "green" if change_pct >= 0 else "red"
 st.markdown(
-    f"<h3 style='margin-bottom:0'>{selected} &nbsp;&nbsp; <span style='font-size:1.1em; font-weight:600'>{last_price:,.2f}</span> "
-    f"<span style='color:{\"green\" if change_pct>=0 else \"red\"}; font-size:0.9em'>({change_pct:+.2f}%)</span></h3>",
+    f"<h3 style='margin-bottom:0'>{selected} &nbsp;&nbsp; "
+    f"<span style='font-size:1.1em; font-weight:600'>{last_price:,.2f}</span> "
+    f"<span style='color:{color}; font-size:0.9em'>({change_pct:+.2f}%)</span></h3>",
     unsafe_allow_html=True,
 )
 
@@ -94,8 +96,6 @@ with st.spinner(f"Preparing forecast for {selected}..."):
 
         # Force both forecasts to start from today's price
         today_date = raw_df.index[-1]
-        forecast_df.loc[forecast_df.index[0], "Forecast"] = last_price
-        # Shift so first point is exactly today
         forecast_df = forecast_df.copy()
         forecast_df.iloc[0, forecast_df.columns.get_loc("Forecast")] = last_price
 
@@ -130,7 +130,6 @@ with st.spinner(f"Preparing forecast for {selected}..."):
                 llm_comment = data.get("comment", "")
                 llm_forecast = forecast_df.copy()
                 llm_forecast["Forecast"] = llm_forecast["Forecast"] * factor
-                # Ensure LLM also starts from today's price
                 llm_forecast.iloc[0, llm_forecast.columns.get_loc("Forecast")] = last_price
             else:
                 st.warning("No XAI_API_KEY in secrets")
